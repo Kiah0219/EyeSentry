@@ -37,15 +37,16 @@ Windows 把激活命令换成 `.venv\Scripts\activate`。
 
 顶部的「播报」下拉三选一：本体（默认）/ 网页 / 静音。通道由服务端保存，同一时间只有一路出声，页面切换只影响下一次触发的播报；状态在本次运行内保持，重启回到 `config/config.yaml` 的 `tts.channel`。
 
-## 三台机器的部署
+## 四台机器的部署
 
-同一套代码，三台机器只在依赖安装、`camera.source` 和音频播放器上有差异。三种组合均已实测；相机源都在配置文件的 `camera` 段顶部，换机器只改 `source` 一行，或直接用现成配置：
+同一套代码，四台机器只在依赖安装、`camera.source` 和音频播放器上有差异。相机源都在配置文件的 `camera` 段顶部，换机器只改 `source` 一行，或直接用现成配置：
 
-| 机器 | 配置 | 启动 |
-|---|---|---|
-| macOS 自带相机 | [config/config.mac.yaml](./config/config.mac.yaml) | `python main.py -c config/config.mac.yaml` |
-| Orin + RealSense | [config/config.orin.yaml](./config/config.orin.yaml) | `python main.py -c config/config.orin.yaml` |
-| ABO1 + cockpit / Orbbec | [config/config.yaml](./config/config.yaml) | `python main.py` |
+| 机器 | 配置 | 关键差异 | 启动 |
+|---|---|---|---|
+| macOS 自带相机 | [config/config.mac.yaml](./config/config.mac.yaml) | `source: 0`，fourcc 留空 | `python main.py -c config/config.mac.yaml` |
+| Orin + RealSense | [config/config.orin.yaml](./config/config.orin.yaml) | `/dev/video4`（彩色节点）、YUYV | `python main.py -c config/config.orin.yaml` |
+| ABO1 + cockpit / Orbbec | [config/config.yaml](./config/config.yaml)（默认） | HTTP `127.0.0.1:8092/stream`、冷却 120s、本体播报 | `python main.py` |
+| MACO + RealSense D405 | [config/config.maco.yaml](./config/config.maco.yaml) | `/dev/video2`（彩色节点）、UYVY、网页播报 | `python main.py -c config/config.maco.yaml` |
 
 Orin 与 ABO1 的完整过程、原理和踩坑见 [docs/deploy-log.md](./docs/deploy-log.md)。
 
