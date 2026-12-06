@@ -48,7 +48,7 @@ Windows 把激活命令换成 `.venv\Scripts\activate`。
 | ABO1 + cockpit / Orbbec | [config/config.yaml](./config/config.yaml)（默认） | HTTP `127.0.0.1:8092/stream`、冷却 120s、本体播报 | `python main.py` |
 | MACO + RealSense D405 | [config/config.maco.yaml](./config/config.maco.yaml) | `/dev/video2`（彩色节点）、UYVY、网页播报 | `python main.py -c config/config.maco.yaml` |
 
-Orin 与 ABO1 的完整过程、原理和踩坑见 [docs/deploy-log.md](./docs/deploy-log.md)。
+Orin 与 ABO1 的完整过程、原理和踩坑见 [docs/deploy-log.md](./docs/deploy-log.md)；MACO（x86 迷你主机）见 [docs/MACO_EyeSentry部署笔记.md](./docs/MACO_EyeSentry部署笔记.md)。
 
 ### macOS（自带相机）
 
@@ -175,6 +175,7 @@ python main.py
 | [PRD.md](./PRD.md) | 需求、用户故事、技术方案、验收标准、里程碑、风险 |
 | [GLOSSARY.md](./GLOSSARY.md) | 领域术语（停留事件、帧包、播报通道等） |
 | [docs/deploy-jetson.md](./docs/deploy-jetson.md) | Jetson Orin 依赖安装与启动（CUDA 版 torch / torchvision、相机节点、已知问题） |
+| [docs/MACO_EyeSentry部署笔记.md](./docs/MACO_EyeSentry部署笔记.md) | MACO（x86 迷你主机）部署：CPU 版 torch、RealSense D405 彩色节点、网页播报与踩坑 |
 | [docs/deploy-log.md](./docs/deploy-log.md) | 三台机器的实际部署记录、cockpit / yirt2 取流原理与踩坑 |
 | [docs/issues/](./docs/issues/) | 审计发现的问题台账（代码 bug / 风险） |
 | [docs/cpp-sidecar-plan.md](./docs/cpp-sidecar-plan.md) | 二期 C++ 侧车的模块与函数清单 |
