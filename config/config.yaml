@@ -1,9 +1,10 @@
 camera:
-  # 换机器只改这一行（三台实测值）：
+  # 换机器只改这一行（四台配置值）：
   #   macOS 自带相机          -> 0
   #   Orin + RealSense 彩色   -> /dev/video4（fourcc: YUYV）
   #   ABO1 + cockpit / Orbbec -> http://127.0.0.1:8092/stream（fourcc: ""）
-  # 不方便改这里时可直接换配置：python main.py -c config/config.mac.yaml / config/config.orin.yaml
+  #   MACO + RealSense D405   -> /dev/video2（fourcc: UYVY）
+  # 不方便改这里时可直接换配置：python main.py -c config/config.mac.yaml / config/config.orin.yaml / config/config.maco.yaml
   # 不确定填什么就先跑：python tools/check_camera.py
   source: http://127.0.0.1:8092/stream
   width: 1280
