@@ -149,7 +149,7 @@
 
 | 编号 | 优先级 | 需求 |
 |---|---|---|
-| F-38 | P0 | 全部可调参数集中在一个 `config.yaml`，不散落在代码里 |
+| F-38 | P0 | 全部可调参数集中在一个 `config/config.yaml`，不散落在代码里 |
 | F-39 | P0 | 服务启动后可被局域网内其他设备访问（同网段输入 `http://<设备IP>:8000`） |
 | F-40 | P0 | 同一套代码在 Orin（Linux）、macOS、Windows 上运行，差异只在配置与音频播放命令 |
 | F-41 | P1 | 提供 Docker 方式在 Orin 上运行，容器内可用相机与声卡 |
@@ -265,7 +265,7 @@ flowchart LR
 | `tts.py` | 文案渲染、音频合成、本体喇叭播放 | `text_for()` / `synthesize()` / `play_on_device()` |
 | `alerts.py` | 告警记录落盘、截图保存与清理、列表查询 | `Alerts.create()`、`Alerts.list()`、`Alerts.snapshot_path()` |
 | `settings.py` | 路径、常量、配置加载 | `load_config()` |
-| `config.yaml` | 全部可调参数 | — |
+| `config/config.yaml` | 全部可调参数 | — |
 
 依赖方向是 `main → web → runtime → camera / stream / detector / tts / alerts`。`stream.py` 与 `detector.py` 是换语言时的接缝：C++ 侧车只要产出同样的帧与事件，`web.py` 与 `runtime.py` 不需要改。
 
@@ -322,7 +322,7 @@ flowchart LR
 - `source` 与 `default_source` 一律是字符串，macOS/Windows 是索引、Linux 是 `/dev/videoN`
 - `/api/status` 的 `camera` 在此基础上多带 `default_source` 与 `is_default`，页面据此显示「默认」标记
 - 切换请求体 `{"backend": "uvc", "source": 0}`；成功返回 `camera`（同 `/api/status` 里的结构）与 `default_source`，失败返回 409 与原因
-- `default_source` 永远是 `config.yaml` 里的值；网页切换**只在本次会话生效，不写回配置**，重启回到默认
+- `default_source` 永远是 `config/config.yaml` 里的值；网页切换**只在本次会话生效，不写回配置**，重启回到默认
 - 枚举在 Linux 上读 `/dev/video*`（sysfs 取名字，不打开设备），其他平台探测 0~3 号索引；正在使用的设备不重复试开
 - 切换会停采集线程、关旧设备、开新设备并重置停留计时与跟踪 ID，允许 1~2 秒黑屏；`uvc` 以外的 backend 一期返回 409
 
@@ -405,7 +405,7 @@ flowchart LR
     emit DwellEvent(people)
 ```
 
-三个参数（阈值 5s、冷却 30s、丢失容忍 2s）全部来自 `config.yaml`。
+三个参数（阈值 5s、冷却 30s、丢失容忍 2s）全部来自 `config/config.yaml`。
 
 ### 7.6 配置样例
 
@@ -419,7 +419,7 @@ camera:
 
 detector:
   backend: python          # python | cpp（二期侧车，见 7.8）
-  model: yolov8n.pt        # 首次运行自动下载约 6MB
+  model: models/yolov8n.pt  # 随仓库提供，约 6MB
   conf: 0.4
   imgsz: 640               # 帧率不足时降到 416
   classes: [0, 15, 24, 39, 41, 56, 63, 67, 73, 74]

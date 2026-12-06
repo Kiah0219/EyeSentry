@@ -1,16 +1,11 @@
 camera:
-  # 换机器只改这一行（三台实测值）：
-  #   macOS 自带相机          -> 0
-  #   Orin + RealSense 彩色   -> /dev/video4（fourcc: YUYV）
-  #   ABO1 + cockpit / Orbbec -> http://127.0.0.1:8092/stream（fourcc: ""）
-  # 不方便改这里时可直接换配置：python main.py -c config.mac.yaml / config.orin.yaml
-  # 不确定填什么就先跑：python tools/check_camera.py
-  source: http://127.0.0.1:8092/stream
+  # MACO（x86 迷你主机）+ RealSense D405：彩色流在本机是 /dev/video2（UYVY），
+  # /dev/video4（YUYV）是红外流——与 Orin 上的编号相反，换机器先用 tools/check_camera.py 重新探测
+  source: /dev/video2
   width: 1280
   height: 720
   fps: 15
-  # 仅 UVC 生效；RealSense 填 YUYV，HTTP 源与 macOS 留空
-  fourcc: ""
+  fourcc: UYVY
 
 server:
   host: 0.0.0.0
@@ -43,8 +38,9 @@ tts:
   voice: zh-CN-XiaoxiaoNeural
   # 可用变量：{n} 人数、{dwell} 阈值秒数
   template: "检测到{n}人停留超过{dwell}秒"
-  # 播报通道：device（本体喇叭，默认）/ web（浏览器）/ mute（静音）
-  channel: device
+  # 播报通道：device（本体喇叭）/ web（浏览器）/ mute（静音）
+  # MACO 无喇叭、无 ffplay/pactl，用 web 由浏览器播放
+  channel: web
   # 本体播放输出：auto 跟随系统默认 sink（与语音对话容器一致）；也可填 sink 名前缀固定，
   # 运行时匹配 pipewire 实际的 .N 后缀
   sink: auto

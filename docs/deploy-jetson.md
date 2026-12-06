@@ -114,13 +114,7 @@ OpenCV 固定 4.11：更新的大版本与当前画框 / 编码路径未经验�
 
 ## 7. 准备模型
 
-服务首次启动会自己从 GitHub 下载 `yolov8n.pt`；GitHub 不通时手动放一份到 `models/`：
-
-```bash
-curl -L -o models/yolov8n.pt https://hf-mirror.com/Ultralytics/YOLOv8/resolve/main/yolov8n.pt
-```
-
-应为 6,534,387 字节。
+模型 `models/yolov8n.pt` 已随仓库提供（6,534,387 字节），无需下载；如需换成自训模型，用同名文件覆盖即可。
 
 ## 8. 选对相机节点
 
@@ -130,7 +124,7 @@ curl -L -o models/yolov8n.pt https://hf-mirror.com/Ultralytics/YOLOv8/resolve/ma
 - `/dev/video2`：UYVY 红外灰度，过曝发白；
 - `video0/1/3/5`：打不开（深度等用途）。
 
-`config.yaml` 用彩色节点，且不要强制 MJPG：
+`config/config.yaml` 用彩色节点，且不要强制 MJPG：
 
 ```yaml
 camera:

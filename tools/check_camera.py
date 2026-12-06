@@ -1,4 +1,4 @@
-"""列出可用相机与各自实际支持的格式，用来决定 config.yaml 里的 camera.source。
+"""列出可用相机与各自实际支持的格式，用来决定 config/config.yaml 里的 camera.source。
 
 Linux 上一台 RealSense 会占 5~6 个 /dev/videoN（深度 / IR / 彩色 / 元数据），
 彩色流是同时支持 YUYV 与 MJPG 的那个；本工具用 MJPG 打开来验证能不能出图。
@@ -110,7 +110,7 @@ def main() -> int:
     print()
     if usable:
         best = max(usable, key=lambda r: r["size"][0] * r["size"][1])
-        print("建议写入 config.yaml：")
+        print("建议写入 config/config.yaml：")
         print("  camera:")
         print(f"    source: {best['source']}")
         print(f"    width: {best['size'][0]}")

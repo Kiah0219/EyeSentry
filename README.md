@@ -21,7 +21,7 @@ pip install -r requirements.txt
 # 1. 先看本机有哪些相机、哪个能出图
 python tools/check_camera.py
 
-# 2. 把建议的 source 填进 config.yaml，然后启动
+# 2. 把建议的 source 填进 config/config.yaml，然后启动
 python main.py
 ```
 
@@ -29,13 +29,13 @@ Windows 把激活命令换成 `.venv\Scripts\activate`。
 
 浏览器打开 `http://<本机IP>:8000`。
 
-首次启动会自动下载 `models/yolov8n.pt`（约 6 MB）。网络不通时手动下载同名文件放进 `models/` 即可（GitHub 不通可用 `hf-mirror.com/Ultralytics/YOLOv8` 的同名文件）。默认只检测配置里白名单的 10 类（人 / 猫 / 背包 / 瓶子 / 杯子 / 椅子 / 笔记本 / 手机 / 书 / 时钟），改 `detector.classes` 增删，留空表示全部类别。页面顶部的「检测类别」也能直接勾选，下一帧生效、不用重启；置信度阈值同理（拖动滑块），勾掉全部类别等于回到全量检测。
+模型 `models/yolov8n.pt` 已随仓库提供（约 6 MB），无需下载；如需换成自训模型，用同名文件覆盖即可。默认只检测配置里白名单的 10 类（人 / 猫 / 背包 / 瓶子 / 杯子 / 椅子 / 笔记本 / 手机 / 书 / 时钟），改 `detector.classes` 增删，留空表示全部类别。页面顶部的「检测类别」也能直接勾选，下一帧生效、不用重启；置信度阈值同理（拖动滑块），勾掉全部类别等于回到全量检测。
 
-页面顶部的「相机设备」可以直接切本机摄像头（UVC 设备或 HTTP MJPEG 源）：切换后画面自动重建，断流时页面每 1.5 秒自动重连，不用刷新；切换失败会保留原来的相机并提示原因。切换只在本次运行内生效，重启服务回到 `config.yaml` 里的 `camera.source`。
+页面顶部的「相机设备」可以直接切本机摄像头（UVC 设备或 HTTP MJPEG 源）：切换后画面自动重建，断流时页面每 1.5 秒自动重连，不用刷新；切换失败会保留原来的相机并提示原因。切换只在本次运行内生效，重启服务回到 `config/config.yaml` 里的 `camera.source`。
 
 顶部的「目标检测」开关可以随时暂停推理：画面继续推流但不画框、不触发播报；恢复后跟踪 ID 与停留计时从头开始。`detector.backend: none` 时该开关置灰。
 
-顶部的「播报」下拉三选一：本体（默认）/ 网页 / 静音。通道由服务端保存，同一时间只有一路出声，页面切换只影响下一次触发的播报；状态在本次运行内保持，重启回到 `config.yaml` 的 `tts.channel`。
+顶部的「播报」下拉三选一：本体（默认）/ 网页 / 静音。通道由服务端保存，同一时间只有一路出声，页面切换只影响下一次触发的播报；状态在本次运行内保持，重启回到 `config/config.yaml` 的 `tts.channel`。
 
 ## 三台机器的部署
 
@@ -43,15 +43,15 @@ Windows 把激活命令换成 `.venv\Scripts\activate`。
 
 | 机器 | 配置 | 启动 |
 |---|---|---|
-| macOS 自带相机 | [config.mac.yaml](./config.mac.yaml) | `python main.py -c config.mac.yaml` |
-| Orin + RealSense | [config.orin.yaml](./config.orin.yaml) | `python main.py -c config.orin.yaml` |
-| ABO1 + cockpit / Orbbec | [config.yaml](./config.yaml) | `python main.py` |
+| macOS 自带相机 | [config/config.mac.yaml](./config/config.mac.yaml) | `python main.py -c config/config.mac.yaml` |
+| Orin + RealSense | [config/config.orin.yaml](./config/config.orin.yaml) | `python main.py -c config/config.orin.yaml` |
+| ABO1 + cockpit / Orbbec | [config/config.yaml](./config/config.yaml) | `python main.py` |
 
 Orin 与 ABO1 的完整过程、原理和踩坑见 [docs/deploy-log.md](./docs/deploy-log.md)。
 
 ### macOS（自带相机）
 
-完全按「快速开始」走，启动时用 `-c config.mac.yaml`；只有这几处差异：
+完全按「快速开始」走，启动时用 `-c config/config.mac.yaml`；只有这几处差异：
 
 - `camera.source: 0`，`fourcc` 留空：AVFoundation 忽略 FourCC，帧率由程序自行节流。
 - 首次运行要在「系统设置 → 隐私与安全性 → 相机」允许终端 / IDE 访问，否则枚举不到设备。
@@ -61,7 +61,7 @@ Orin 与 ABO1 的完整过程、原理和踩坑见 [docs/deploy-log.md](./docs/d
 
 Orin 上不能照「快速开始」直接 `pip install -r requirements.txt`：PyPI 的 aarch64 torchvision 是 CPU 构建，jetson-ai-lab 索引上的 torch 又是 CUDA 13 构建，与本机驱动不匹配。按 [docs/deploy-jetson.md](./docs/deploy-jetson.md) 的顺序装：NVIDIA v61 的 torch 2.5 → 补 cuSPARSE Lt 并软链 → 固定 numpy 1.26 → 源码编译 torchvision 0.20（sm_87）→ 其余依赖。实测 JetPack 6.2 / CUDA 12.6。
 
-相机用 RealSense 暴露的彩色节点，不要强制 MJPG（会得到绿帧）。已备好 `config.orin.yaml`，直接 `python main.py -c config.orin.yaml`；要改就改这段：
+相机用 RealSense 暴露的彩色节点，不要强制 MJPG（会得到绿帧）。已备好 `config/config.orin.yaml`，直接 `python main.py -c config/config.orin.yaml`；要改就改这段：
 
 ```yaml
 camera:
@@ -107,7 +107,7 @@ camera:
   fourcc: ""
 ```
 
-桥接出帧后再启动主程序（`config.yaml` 已按上面配置）：
+桥接出帧后再启动主程序（`config/config.yaml` 已按上面配置）：
 
 ```bash
 python main.py
@@ -119,7 +119,7 @@ python main.py
 
 - 本体播报走 GStreamer（`gst-launch-1.0 playbin`），默认输出是 USB 功放；从 nohup / SSH 启动时需要 `XDG_RUNTIME_DIR=/run/user/1000`，`tts.py` 会自动补上。
 - cockpit 的独占预览会话约 60 秒才过期，桥接重启期间遇到 409 属于正常等待；不要和网页预览同时开同一路。
-- 告警冷却按跟踪 ID 记，Orbbec 画面里同一个人容易换 ID，所以 `config.yaml` 把 `dwell.cooldown_seconds` 调到 120（原因写在配置注释里）。
+- 告警冷却按跟踪 ID 记，Orbbec 画面里同一个人容易换 ID，所以 `config/config.yaml` 把 `dwell.cooldown_seconds` 调到 120（原因写在配置注释里）。
 - 根分区很小，venv、pip 缓存和模型都放在 `/data` 下，别往 `/` 或 `/tmp` 写大文件。
 
 ### 平台差异
@@ -133,7 +133,7 @@ python main.py
 
 **播报通道选「网页」时，浏览器需要一次用户手势才允许出声**：页面在第一次点击或按键时会静默完成解锁（包括 Safari 对 `<audio>` 元素的限制），切到「网页」时也会再试一次；如果告警恰好在任何交互之前到达，页面会提示「网页播放需要先点一下页面」，不会静默失败。设备喇叭要求系统里有 `afplay`、`ffplay` 或 `gst-launch-1.0`（Jetson 通常有 GStreamer 而没有 ffmpeg），找不到播放器时本体通道只打一条日志；TTS 合成失败时才会退化成提示音。选「静音」或通道不通时告警仍会入库。
 
-停留阈值、冷却时长、丢失容忍都在 `config.yaml` 的 `dwell` 段；播报通道在 `tts.channel`（`device` / `web` / `mute`），文案模板与音色也在 `tts` 段（`{n}` 人数、`{dwell}` 阈值秒数）。`tts.sink: auto` 跟随系统默认输出，也可以填 sink 名前缀固定；`tts.volume` 是应用侧音量，与系统音量相乘。多台机器可以各放一份配置，用 `python main.py -c config.<机器>.yaml` 启动。
+停留阈值、冷却时长、丢失容忍都在 `config/config.yaml` 的 `dwell` 段；播报通道在 `tts.channel`（`device` / `web` / `mute`），文案模板与音色也在 `tts` 段（`{n}` 人数、`{dwell}` 阈值秒数）。`tts.sink: auto` 跟随系统默认输出，也可以填 sink 名前缀固定；`tts.volume` 是应用侧音量，与系统音量相乘。多台机器可以各放一份配置，用 `python main.py -c config/config.<机器>.yaml` 启动。
 
 接口：
 

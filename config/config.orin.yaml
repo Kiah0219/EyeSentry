@@ -1,5 +1,5 @@
-# Jetson Orin + RealSense。启动：python main.py -c config.orin.yaml
-# 相机之外的配置与 config.yaml 相同；只换相机时改上面的 source 即可。
+# Jetson Orin + RealSense。启动：python main.py -c config/config.orin.yaml
+# 相机之外的配置与 config/config.yaml 相同；只换相机时改上面的 source 即可。
 camera:
   # RealSense 会暴露多个节点，认准彩色那个；不要强制 MJPG（会出绿帧）
   source: /dev/video4

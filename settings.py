@@ -7,7 +7,7 @@ from pathlib import Path
 import yaml
 
 BASE_DIR = Path(__file__).resolve().parent
-CONFIG_PATH = BASE_DIR / "config.yaml"
+CONFIG_PATH = BASE_DIR / "config" / "config.yaml"
 DATA_DIR = BASE_DIR / "data"
 CHANNELS = ("device", "web", "mute")
 DEFAULT_CHANNEL = "device"
