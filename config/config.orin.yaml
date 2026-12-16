@@ -44,3 +44,16 @@ tts:
   # auto 跟随系统默认输出；JetPack 没有 ffplay 时自动回退 gst-launch-1.0
   sink: auto
   volume: 0.6
+
+
+record:
+  enabled: true
+  retention_hours: 12
+  segment_seconds: 60
+  stream_source: annotated
+  audio: true
+  audio_backend: auto
+  audio_device: auto
+  # 语音降噪滤波：高通切风扇低频轰鸣 + FFT 动态底噪抑制
+  denoise: true
+  max_export_hours: 4

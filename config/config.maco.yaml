@@ -17,9 +17,15 @@ stream:
 detector:
   # python | none；二期插入 C++ 侧车时改为 cpp（见 PRD 7.8）
   backend: python
-  model: models/yolov8n.pt
+  # 默认关闭识别，需要时可在网页端随时开启
+  enabled: false
+  model: models/yolov8n_480.onnx
   conf: 0.4
-  imgsz: 640
+  imgsz: 480
+  # CPU 推理线程数：MACO 8核CPU上 2 线程即可跑满 15fps，避免 8 线程 OpenMP 空转耗电与风扇噪音
+  threads: 2
+  # 15fps 画面中每 3 帧检测 1 次 = 5fps 检测，中间帧复用跟踪框
+  detect_every_n: 3
   # COCO 类别编号白名单；留空表示全部类别
   # 0 人 / 15 猫 / 24 背包 / 39 瓶子 / 41 杯子 / 56 椅子 / 63 笔记本 / 67 手机 / 73 书 / 74 时钟
   classes: [0, 15, 24, 39, 41, 56, 63, 67, 73, 74]
@@ -36,6 +42,8 @@ dwell:
 tts:
   engine: edge
   voice: zh-CN-XiaoxiaoNeural
+  # 代理地址（edge-tts 访问 speech.platform.bing.com 受限时使用，失效时自动回退直连）
+  proxy: http://127.0.0.1:7890
   # 可用变量：{n} 人数、{dwell} 阈值秒数
   template: "检测到{n}人停留超过{dwell}秒"
   # 播报通道：device（本体喇叭）/ web（浏览器）/ mute（静音）
@@ -46,3 +54,26 @@ tts:
   sink: auto
   # 应用侧音量 0~1，与系统 sink 音量相乘，留空用系统音量
   volume: 0.6
+
+
+record:
+  # 循环录像开关（默认开启，可由页面「循环录像」切换）
+  enabled: true
+  # 滚动保留时长（小时）
+  retention_hours: 12
+  # 单个 MP4 分段时长（秒）
+  segment_seconds: 60
+  # 录制源：annotated（带检测框与停留秒数）/ raw（原始画面）
+  stream_source: annotated
+  # 是否同时录制麦克风声音（无麦克风或采集失败时自动降级静音轨）
+  audio: true
+  # 音频后端：auto / pulse / alsa / avfoundation / none
+  audio_backend: auto
+  # 音频设备名，auto 表示使用系统默认输入
+  audio_device: auto
+  # 语音降噪滤波：高通切风扇低频轰鸣 + RNNoise 神经网络人声降噪（无模型时回退 afftdn）
+  denoise: true
+  # RNNoise 干湿混合比 0~1，0.8 在压掉大部分风扇声的同时保留敲门、摔落、宠物叫等环境声
+  denoise_mix: 0.8
+  # 单次裁剪导出的最大时长（小时）
+  max_export_hours: 4

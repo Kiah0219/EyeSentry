@@ -28,7 +28,7 @@ class Frame:
 
 
 class LocalStream(threading.Thread):
-    def __init__(self, camera, detector=None, jpeg_quality: int = 80, target_fps: float = 15, fps_window: int = 30, on_event=None):
+    def __init__(self, camera, detector=None, jpeg_quality: int = 80, target_fps: float = 15, fps_window: int = 30, on_event=None, on_frame=None):
         super().__init__(name="local-stream", daemon=True)
         self._camera = camera
         self._detector = detector
@@ -45,21 +45,28 @@ class LocalStream(threading.Thread):
         self._timestamps = []
         self._read_failures = 0
         self._infer_failures = 0
-        # 事件回调在采集线程里调用，实现方必须立刻返回（只入队），不能做 IO
+        # 事件/帧回调在采集线程里调用，实现方必须立刻返回（只入队），不能做 IO
         self._on_event = on_event
+        self._on_frame = on_frame
 
     def run(self) -> None:
         for jpeg, boxes, width, height, raw in self._produce():
             now = time.time()
             with self._cond:
                 self._seq += 1
-                self._frame = Frame(
+                frame = Frame(
                     jpeg=jpeg, boxes=boxes, seq=self._seq, ts=now,
                     width=width, height=height, raw=raw,
                 )
+                self._frame = frame
                 self._timestamps.append(now)
                 del self._timestamps[:-self._fps_window]
                 self._cond.notify_all()
+            if self._on_frame is not None:
+                try:
+                    self._on_frame(frame)
+                except Exception:
+                    log.exception("录像帧回调异常")
 
     def _pace(self) -> None:
         if not self._interval:

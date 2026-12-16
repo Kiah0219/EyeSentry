@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
@@ -17,6 +18,8 @@ from pydantic import BaseModel
 
 from camera import CameraError, list_sources
 from coco_labels import COCO_ZH
+from detector import _UNSET
+from recorder import RecorderError, parse_time_param
 from runtime import Runtime, start_runtime
 from settings import BASE_DIR, CHANNELS, CONFIG_PATH, load_config
 
@@ -59,13 +62,15 @@ def status(request: Request):
     camera = runtime.info.as_dict()
     camera["default_source"] = str(runtime.default_source)
     camera["is_default"] = str(runtime.info.source) == str(runtime.default_source)
+    recorder = getattr(runtime, "recorder", None)
     return JSONResponse(
         {
             "camera": camera,
             "stream": runtime.stream.stats(),
             "detector": det_summary,
             "channel": runtime.channel,
-            "alerts": len(runtime.alerts.list(limit=200)),
+            "alerts": runtime.alerts.count(),
+            "recorder": recorder.status() if recorder is not None else {"enabled": False, "recording": False, "available": False},
         }
     )
 
@@ -162,7 +167,7 @@ def live_state(request: Request):
 @app.get("/api/alerts")
 def list_alerts(request: Request, limit: int = 50):
     runtime: Runtime = request.app.state.runtime
-    limit = max(1, min(int(limit), 200))
+    limit = max(1, min(int(limit), 500))
     return JSONResponse(runtime.alerts.list(limit=limit))
 
 
@@ -189,9 +194,22 @@ def audio(request: Request, name: str):
 @app.post("/api/settings")
 async def update_settings(request: Request):
     runtime: Runtime = request.app.state.runtime
-    body = await request.json()
+    try:
+        body = await request.json()
+    except ValueError:
+        return JSONResponse({"detail": "请求体必须是合法 JSON"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"detail": "请求体必须是 JSON 对象"}, status_code=400)
 
     detector = runtime.detector
+    recorder = getattr(runtime, "recorder", None)
+    new_detect = _UNSET
+    new_channel = _UNSET
+    new_classes = _UNSET
+    new_conf = _UNSET
+    new_record = _UNSET
+
+    # 阶段 1：先把所有字段校验并规范化到局部变量，任一项非法直接 400，零副作用
     if "detect" in body:
         if detector is None:
             return JSONResponse(
@@ -200,43 +218,149 @@ async def update_settings(request: Request):
             )
         if not isinstance(body["detect"], bool):
             return JSONResponse({"detail": "detect 必须是布尔值"}, status_code=400)
+        new_detect = body["detect"]
 
-    # 播报通道：取值校验在改任何状态之前，非法时整单不生效
-    channel = body.get("channel")
-    if channel is not None and channel not in CHANNELS:
-        return JSONResponse(
-            {"detail": f"channel 只能是 {' / '.join(CHANNELS)}"},
-            status_code=400,
-        )
+    if "channel" in body and body["channel"] is not None:
+        channel = body["channel"]
+        if not isinstance(channel, str) or channel not in CHANNELS:
+            return JSONResponse(
+                {"detail": f"channel 只能是 {' / '.join(CHANNELS)}"},
+                status_code=400,
+            )
+        new_channel = channel
 
-    if detector is not None:
-        if "classes" in body:
-            raw = body["classes"] or []
+    if "classes" in body and detector is not None:
+        raw = [] if body["classes"] is None else body["classes"]
+        if not isinstance(raw, list):
+            return JSONResponse({"detail": "classes 必须是类别编号数组"}, status_code=400)
+        parsed: set[int] = set()
+        for item in raw:
+            if isinstance(item, bool):
+                return JSONResponse({"detail": "classes 必须是类别编号数组"}, status_code=400)
             try:
-                classes = sorted({int(c) for c in raw if 0 <= int(c) < len(COCO_ZH)})
+                cls_id = int(item)
             except (TypeError, ValueError):
                 return JSONResponse({"detail": "classes 必须是类别编号数组"}, status_code=400)
-            detector.set_classes(classes)
-        if "conf" in body:
-            try:
-                conf = float(body["conf"])
-            except (TypeError, ValueError):
-                return JSONResponse({"detail": "conf 必须是数字"}, status_code=400)
-            detector.set_conf(min(max(conf, 0.01), 0.99))
-        if "detect" in body:
-            detector.set_enabled(body["detect"])
+            if 0 <= cls_id < len(COCO_ZH):
+                parsed.add(cls_id)
+        new_classes = sorted(parsed)
 
-    if channel is not None:
-        runtime.channel = channel
+    if "conf" in body and detector is not None:
+        raw_conf = body["conf"]
+        if isinstance(raw_conf, bool):
+            return JSONResponse({"detail": "conf 必须是数字"}, status_code=400)
+        try:
+            conf = float(raw_conf)
+        except (TypeError, ValueError):
+            return JSONResponse({"detail": "conf 必须是数字"}, status_code=400)
+        if math.isnan(conf) or math.isinf(conf):
+            return JSONResponse({"detail": "conf 必须是数字"}, status_code=400)
+        new_conf = min(max(conf, 0.01), 0.99)
+
+    if "record" in body:
+        if recorder is None:
+            return JSONResponse({"detail": "录像模块未启动"}, status_code=400)
+        if not isinstance(body["record"], bool):
+            return JSONResponse({"detail": "record 必须是布尔值"}, status_code=400)
+        new_record = body["record"]
+
+    # 阶段 2：全部校验通过后再原子应用；检测器锁放入线程池，避免阻塞事件循环
+    if detector is not None:
+        if any(v is not _UNSET for v in (new_classes, new_conf, new_detect)):
+            summary = await asyncio.to_thread(
+                detector.update_settings,
+                classes=new_classes,
+                conf=new_conf,
+                enabled=new_detect,
+            )
+        else:
+            summary = detector.summary()
+    else:
+        summary = None
+
+    if new_channel is not _UNSET:
+        runtime.channel = new_channel
+
+    if new_record is not _UNSET and recorder is not None:
+        rec_status = await asyncio.to_thread(recorder.set_enabled, new_record)
+    else:
+        rec_status = recorder.status() if recorder is not None else None
 
     return JSONResponse(
         {
             "channel": runtime.channel,
-            "classes": detector.summary()["classes"] if detector else [],
-            "conf": detector.summary()["conf"] if detector else None,
-            "enabled": detector.summary()["enabled"] if detector else None,
+            "classes": summary["classes"] if summary else [],
+            "conf": summary["conf"] if summary else None,
+            "enabled": summary["enabled"] if summary else None,
+            "record": rec_status["enabled"] if rec_status else None,
         }
     )
+
+
+@app.get("/api/recordings")
+def list_recordings(request: Request, start: str | None = None, end: str | None = None):
+    runtime: Runtime = request.app.state.runtime
+    recorder = getattr(runtime, "recorder", None)
+    if recorder is None:
+        return JSONResponse({"detail": "录像模块未启动"}, status_code=503)
+    try:
+        start_ms = parse_time_param(start) if start else None
+        end_ms = parse_time_param(end) if end else None
+    except RecorderError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+    return JSONResponse(
+        {
+            **recorder.status(),
+            "segments": recorder.list_segments(start_ms=start_ms, end_ms=end_ms),
+        }
+    )
+
+
+@app.get("/api/recordings/segments/{segment_id}")
+def get_recording_segment(request: Request, segment_id: str):
+    runtime: Runtime = request.app.state.runtime
+    recorder = getattr(runtime, "recorder", None)
+    if recorder is None:
+        return JSONResponse({"detail": "录像模块未启动"}, status_code=503)
+    if not segment_id or "/" in segment_id or "\\" in segment_id or ".." in segment_id:
+        return JSONResponse({"detail": "非法录像文件名"}, status_code=400)
+    path = recorder.segment_path(segment_id)
+    if path is None:
+        return JSONResponse({"detail": "录像分段不存在"}, status_code=404)
+    return FileResponse(path, media_type="video/mp4")
+
+
+@app.get("/api/recordings/clip.mp4")
+async def export_recording_clip(
+    request: Request,
+    start: str,
+    end: str,
+    download: bool = False,
+):
+    runtime: Runtime = request.app.state.runtime
+    recorder = getattr(runtime, "recorder", None)
+    if recorder is None:
+        return JSONResponse({"detail": "录像模块未启动"}, status_code=503)
+    try:
+        start_ms = parse_time_param(start)
+        end_ms = parse_time_param(end)
+    except RecorderError as exc:
+        return JSONResponse({"detail": str(exc)}, status_code=400)
+
+    try:
+        path = await asyncio.to_thread(recorder.export_clip, start_ms, end_ms)
+    except RecorderError as exc:
+        msg = str(exc)
+        code = 404 if "没有可用录像" in msg else 400
+        return JSONResponse({"detail": msg}, status_code=code)
+
+    if download:
+        return FileResponse(
+            path,
+            media_type="video/mp4",
+            filename=f"EyeSentry_{start_ms}_{end_ms}.mp4",
+        )
+    return FileResponse(path, media_type="video/mp4")
 
 
 @app.websocket("/ws/alerts")

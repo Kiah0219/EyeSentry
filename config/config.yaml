@@ -51,3 +51,24 @@ tts:
   sink: auto
   # 应用侧音量 0~1，与系统 sink 音量相乘，留空用系统音量
   volume: 0.6
+
+
+record:
+  # 循环录像开关（默认开启，可由页面「循环录像」切换）
+  enabled: true
+  # 滚动保留时长（小时）
+  retention_hours: 12
+  # 单个 MP4 分段时长（秒）
+  segment_seconds: 60
+  # 录制源：annotated（带检测框与停留秒数）/ raw（原始画面）
+  stream_source: annotated
+  # 是否同时录制麦克风声音（无麦克风或采集失败时自动降级静音轨）
+  audio: true
+  # 音频后端：auto / pulse / alsa / avfoundation / none
+  audio_backend: auto
+  # 音频设备名，auto 表示使用系统默认输入
+  audio_device: auto
+  # 语音降噪滤波：高通切风扇低频轰鸣 + FFT 动态底噪抑制
+  denoise: true
+  # 单次裁剪导出的最大时长（小时）
+  max_export_hours: 4

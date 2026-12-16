@@ -115,7 +115,7 @@
 | 编号 | 优先级 | 需求 |
 |---|---|---|
 | F-18 | P0 | 对白名单内目标做跨帧跟踪，为每个人分配跟踪 ID |
-| F-19 | P0 | 同一跟踪 ID 连续存在 ≥5 秒，判定为一次停留事件 |
+| F-19 | P0 | 同一个人（`cls == 0`）的跟踪 ID 连续存在 ≥5 秒，判定为一次停留事件 |
 | F-20 | P0 | 允许目标短暂消失（默认 2 秒内）仍视为连续，抵抗单帧漏检 |
 | F-21 | P0 | 同一跟踪 ID 触发后进入 30 秒冷却窗口，期间不重复触发 |
 | F-22 | P0 | 多人同时满足时合并为一条播报，文案含人数 |
@@ -387,11 +387,11 @@ flowchart LR
 ```text
 每帧:
   tracks = YOLO.track(frame, persist=True, classes=白名单)
-  对每个轨道 t:
+  对每个人的轨道 t（cls == 0）:
     if t.id 首次出现: first_seen[t.id] = now; last_seen[t.id] = now
     else: last_seen[t.id] = now
 
-  对每个轨道 t:
+  对每个人的轨道 t（cls == 0）:
     if now - first_seen[t.id] >= 5.0
        and now - last_trigger.get(t.id, -inf) >= 30.0:
         待触发集合.add(t)

@@ -70,6 +70,12 @@
   #alerts li.fresh { animation: flash 2.4s ease-out; }
   @keyframes flash { from { background: #1f6feb44; } to { background: transparent; } }
   #alerts img { width: 56px; height: 32px; object-fit: cover; border-radius: 4px; flex: none; background: #0d1117; }
+  #alerts li.no-snap { cursor: default; }
+  #alerts .thumb-empty {
+    width: 56px; height: 32px; border-radius: 4px; flex: none;
+    background: #0d1117; border: 1px solid #21262d; color: #7d8590;
+    font-size: 10px; display: flex; align-items: center; justify-content: center;
+  }
   #alerts .meta { min-width: 0; }
   #alerts .text { font-size: 12px; }
   #alerts .time { font-size: 11px; color: #7d8590; font-variant-numeric: tabular-nums; }
@@ -103,6 +109,33 @@
     font: inherit; font-size: 12px; padding: 5px 10px; border-radius: 6px;
     background: #0d1117; color: #e6edf3; border: 1px solid #30363d;
   }
+  #playback {
+    display: none; padding: 12px 18px; border-bottom: 1px solid #21262d; background: #12171d;
+  }
+  #playback.show { display: block; }
+  #playback .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #playback .row + .row { margin-top: 8px; }
+  #playback input[type=datetime-local] {
+    font: inherit; font-size: 12px; padding: 4px 8px; border-radius: 6px;
+    background: #0d1117; color: #e6edf3; border: 1px solid #30363d;
+  }
+  #pb-segments {
+    display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-top: 8px;
+  }
+  #pb-segments button {
+    flex: none; font-size: 11px; padding: 4px 8px; background: #161b22;
+  }
+  #pb-segments button.active {
+    background: #1f6feb; border-color: #388bfd; color: #fff;
+  }
+  #pb-badge {
+    position: absolute; top: 10px; left: 10px; display: none;
+    background: #1f6febdd; color: #fff; font-size: 12px; padding: 3px 10px;
+    border-radius: 999px; pointer-events: none; z-index: 2;
+  }
+  .btn-mini {
+    font-size: 11px; padding: 2px 7px; margin-left: auto; flex: none;
+  }
   #hint {
     position: fixed; left: 50%; transform: translateX(-50%); bottom: 22px;
     background: #9e6a03; color: #fff; padding: 8px 16px; border-radius: 6px;
@@ -121,9 +154,12 @@
   <div class="controls">
     <button id="toggle-camera">相机设备</button>
     <button id="toggle-classes">检测类别</button>
+    <button id="toggle-playback">录像回看</button>
     <label class="switch"><input type="checkbox" id="ch-detect" checked>目标检测</label>
+    <label class="switch"><input type="checkbox" id="ch-record" checked>循环录像</label>
     <label class="switch">播报
-      <select id="ch-mode">
+      <select id="ch-mode" disabled>
+        <option value="" data-placeholder="1" selected hidden>—</option>
         <option value="device">本体</option>
         <option value="web">网页</option>
         <option value="mute">静音</option>
@@ -160,10 +196,32 @@
   <div id="class-grid"></div>
 </div>
 
+<div id="playback">
+  <div class="row">
+    <strong style="font-size:12px">循环录像</strong>
+    <span style="font-size:12px;color:#7d8590" id="pb-summary">加载录像信息…</span>
+    <button id="pb-live" style="display:none;margin-left:auto">返回实时画面</button>
+  </div>
+  <div class="row">
+    <button data-mins="1" class="pb-quick">最近 1 分钟</button>
+    <button data-mins="5" class="pb-quick">最近 5 分钟</button>
+    <button data-mins="30" class="pb-quick">最近 30 分钟</button>
+    <button data-mins="60" class="pb-quick">最近 1 小时</button>
+    <label style="font-size:12px;color:#c9d1d9">开始 <input type="datetime-local" id="pb-start" step="1"></label>
+    <label style="font-size:12px;color:#c9d1d9">结束 <input type="datetime-local" id="pb-end" step="1"></label>
+    <button id="pb-play">回看时段</button>
+    <button id="pb-export">导出 MP4</button>
+    <button id="pb-refresh">刷新</button>
+  </div>
+  <div id="pb-segments"></div>
+</div>
+
 <main>
   <section>
     <div class="stage">
       <img id="video" alt="实时画面">
+      <video id="playback-video" controls playsinline style="display:none;width:100%;height:100%;object-fit:contain;background:#000"></video>
+      <div id="pb-badge">回看模式</div>
       <div class="placeholder" id="placeholder">正在连接相机…</div>
     </div>
     <div class="stage-footer">
@@ -188,9 +246,11 @@ const placeholder = $("placeholder");
 const listEl = $("alerts");
 let unlocked = false;
 let channel = "device";
+let playbackMode = false;
 
 /* ---------- 画面（F-46：断流后自动重连，不刷新页面） ---------- */
 video.addEventListener("error", () => {
+  if (playbackMode) return;
   placeholder.textContent = "画面流中断，正在重试…";
   placeholder.classList.remove("hidden");
   clearTimeout(video._retry);
@@ -198,6 +258,7 @@ video.addEventListener("error", () => {
 });
 
 function startVideo() {
+  if (playbackMode) return;
   clearTimeout(video._retry);
   video.src = "/stream?t=" + Date.now();
 }
@@ -307,6 +368,7 @@ async function doUnlock() {
   try {
     audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") await audioCtx.resume();
+    if (audioCtx.state !== "running") return false;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     gain.gain.value = 0;
@@ -323,11 +385,13 @@ async function doUnlock() {
     await player.play();
   } catch (err) {
     /* 元素预热失败不拦 AudioContext 解锁，播放时再提示 */
-  }
-  // 预热音频本身是静音，无需 muted；若这期间真的来了告警则不要打断它
-  if (player.src === url) {
-    player.pause();
-    player.currentTime = 0;
+  } finally {
+    // 预热音频本身是静音，无需 muted；若这期间真的来了告警则不要打断它
+    if (player.src === url) {
+      player.pause();
+      player.currentTime = 0;
+    }
+    URL.revokeObjectURL(url);
   }
 
   unlocked = true;
@@ -340,8 +404,18 @@ function unlockAudio() {
   return unlocking;
 }
 
-document.addEventListener("pointerdown", () => unlockAudio(), { once: true });
-document.addEventListener("keydown", () => unlockAudio(), { once: true });
+function onUserGesture() {
+  if (unlocked) return;
+  unlockAudio().then((ok) => {
+    if (ok) {
+      document.removeEventListener("pointerdown", onUserGesture);
+      document.removeEventListener("keydown", onUserGesture);
+    }
+  });
+}
+
+document.addEventListener("pointerdown", onUserGesture);
+document.addEventListener("keydown", onUserGesture);
 
 function hint(text) {
   const el = $("hint");
@@ -407,6 +481,26 @@ $("toggle-classes").addEventListener("click", () => {
   }
 });
 
+function syncDetectorControls(detector) {
+  selectedClasses = new Set(detector.classes || []);
+  if (detector.conf != null) {
+    $("conf").value = detector.conf;
+    $("conf-val").textContent = Number(detector.conf).toFixed(2);
+  }
+  if (classPanelReady && classOptions.length) {
+    renderClassGrid();
+  }
+}
+
+async function resyncSettingsFromServer() {
+  try {
+    const res = await fetch("/api/status", { cache: "no-store" });
+    if (!res.ok) return;
+    const { detector } = await res.json();
+    if (detector) syncDetectorControls(detector);
+  } catch (err) {}
+}
+
 let settingsTimer = null;
 let pendingPatch = {};
 
@@ -418,13 +512,20 @@ function scheduleSettings(patch) {
     const body = pendingPatch;
     pendingPatch = {};
     try {
-      await fetch("/api/settings", {
+      const res = await fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
+      if (!res.ok) {
+        let data = {};
+        try { data = await res.json(); } catch (err) {}
+        hint(data.detail || "设置未能同步到服务端");
+        await resyncSettingsFromServer();
+      }
     } catch (err) {
       hint("设置未能同步到服务端");
+      await resyncSettingsFromServer();
     }
   }, 300);
 }
@@ -468,7 +569,11 @@ $("ch-detect").addEventListener("change", (e) => pushDetect(e.target.checked));
 let channelBusy = false;
 
 function syncMode() {
-  $("ch-mode").value = channel;
+  const select = $("ch-mode");
+  const placeholderOpt = select.querySelector('option[data-placeholder]');
+  if (placeholderOpt) placeholderOpt.remove();
+  select.disabled = false;
+  select.value = channel;
 }
 
 async function pushMode(mode) {
@@ -504,12 +609,20 @@ $("ch-mode").addEventListener("change", (e) => {
   }
   pushMode(e.target.value);
 });
-syncMode();
 
 /* ---------- 告警列表（F-34~F-36：倒序、高亮、点开看大图） ---------- */
+let totalAlerts = 0;
+
 function fmtTime(iso) {
   const d = new Date(iso);
   return isNaN(d) ? iso : d.toLocaleString("zh-CN", { hour12: false });
+}
+
+function makeEmptyThumb() {
+  const el = document.createElement("div");
+  el.className = "thumb-empty";
+  el.textContent = "无图";
+  return el;
 }
 
 function renderAlert(alert, fresh) {
@@ -517,8 +630,21 @@ function renderAlert(alert, fresh) {
   if (fresh) li.classList.add("fresh");
   li.dataset.id = alert.id;
 
-  const img = document.createElement("img");
-  if (alert.snapshot_url) img.src = alert.snapshot_url + "?t=" + Date.now();
+  let hasSnapshot = Boolean(alert.snapshot_url);
+  let thumb;
+  if (hasSnapshot) {
+    const img = document.createElement("img");
+    img.addEventListener("error", () => {
+      hasSnapshot = false;
+      li.classList.add("no-snap");
+      img.replaceWith(makeEmptyThumb());
+    }, { once: true });
+    img.src = alert.snapshot_url + "?t=" + Date.now();
+    thumb = img;
+  } else {
+    li.classList.add("no-snap");
+    thumb = makeEmptyThumb();
+  }
 
   const meta = document.createElement("div");
   meta.className = "meta";
@@ -529,19 +655,35 @@ function renderAlert(alert, fresh) {
   time.className = "time";
   time.textContent = fmtTime(alert.ts);
   meta.append(text, time);
-  li.append(img, meta);
+  const replayBtn = document.createElement("button");
+  replayBtn.className = "btn-mini";
+  replayBtn.textContent = "回看";
+  replayBtn.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    const tsMs = Date.parse(alert.ts);
+    if (isNaN(tsMs)) { hint("告警时间无效"); return; }
+    $("playback").classList.add("show");
+    setPlaybackRange(tsMs - 10000, tsMs + 20000);
+    playRange(tsMs - 10000, tsMs + 20000, "告警回看 · " + fmtTime(alert.ts));
+  });
+  li.append(thumb, meta, replayBtn);
 
   li.addEventListener("click", () => {
-    if (!alert.snapshot_url) return;
+    if (!hasSnapshot) return;
+    $("modal-img").onerror = () => {
+      $("modal").classList.remove("show");
+      hint("截图不存在或已过期");
+    };
     $("modal-img").src = alert.snapshot_url;
     $("modal").classList.add("show");
   });
   return li;
 }
 
-function setAlertCount(n) {
-  $("alert-count").textContent = n + " 条";
-  $("s-alerts").textContent = n;
+function refreshAlertCounters() {
+  const shown = listEl.querySelectorAll("li:not(.empty)").length;
+  $("s-alerts").textContent = totalAlerts;
+  $("alert-count").textContent = totalAlerts > shown ? ("最近 " + shown + " 条") : (shown + " 条");
 }
 
 function addAlert(alert, fresh) {
@@ -549,7 +691,8 @@ function addAlert(alert, fresh) {
   if (empty) empty.remove();
   listEl.prepend(renderAlert(alert, fresh));
   while (listEl.children.length > 50) listEl.lastElementChild.remove();
-  setAlertCount(listEl.children.length);
+  if (fresh) totalAlerts += 1;
+  refreshAlertCounters();
 }
 
 $("modal").addEventListener("click", () => $("modal").classList.remove("show"));
@@ -567,7 +710,8 @@ async function loadAlerts() {
     } else {
       alerts.forEach((a) => listEl.append(renderAlert(a, false)));
     }
-    setAlertCount(alerts.length);
+    totalAlerts = Math.max(totalAlerts, alerts.length);
+    refreshAlertCounters();
   } catch (err) {
     /* 状态轮询会提示服务不可达，这里不重复报错 */
   }
@@ -594,7 +738,7 @@ function connectWs() {
 async function poll() {
   try {
     const res = await fetch("/api/status", { cache: "no-store" });
-    const { camera, stream, detector, channel: ch } = await res.json();
+    const { camera, stream, detector, channel: ch, alerts: alertTotal, recorder } = await res.json();
     const ok = stream.connected && stream.last_frame_age_s < 3;
 
     $("s-status").innerHTML =
@@ -610,10 +754,20 @@ async function poll() {
       : detector.enabled === false
         ? "已暂停"
         : (detector.model ? detector.model.split("/").pop() : "开启");
+    let recText = "未启用";
+    if (recorder) {
+      if (!recorder.available) recText = "缺少 ffmpeg";
+      else if (!recorder.enabled) recText = "录像暂停";
+      else {
+        const audioTag = recorder.audio && recorder.audio.active ? "含麦" : "静音轨";
+        recText = "录像 " + recorder.retention_hours + "h（" + audioTag + "）";
+      }
+    }
     $("s-note").textContent =
       (camera.fourcc || "格式未上报") + " · 检测 " + detectText +
       " · 白名单 " + ((detector && detector.classes) ? detector.classes.length : "全部") + " 类" +
-      (detector && detector.dwell_seconds ? " · 停留 " + detector.dwell_seconds + "s" : "");
+      (detector && detector.dwell_seconds ? " · 停留 " + detector.dwell_seconds + "s" : "") +
+      " · " + recText;
 
     if (detector && detector.backend !== "none") {
       $("ch-detect").disabled = false;
@@ -625,7 +779,21 @@ async function poll() {
       $("ch-detect").checked = false;
     }
 
+    if (recorder && recorder.available) {
+      $("ch-record").disabled = false;
+      if (!recordBusy && typeof recorder.enabled === "boolean") {
+        $("ch-record").checked = recorder.enabled;
+      }
+    } else {
+      $("ch-record").disabled = true;
+      $("ch-record").checked = false;
+    }
+
     if (ch) { channel = ch; if (!channelBusy) syncMode(); }
+    if (typeof alertTotal === "number") {
+      totalAlerts = alertTotal;
+      refreshAlertCounters();
+    }
 
     if (detector && detector.class_options) {
       if (!classOptions.length) classOptions = detector.class_options;
@@ -639,12 +807,232 @@ async function poll() {
       }
     }
 
-    if (ok) placeholder.classList.add("hidden");
+    if (playbackMode || ok) placeholder.classList.add("hidden");
     else placeholder.classList.remove("hidden");
   } catch (err) {
     $("s-status").innerHTML = '<span class="dot bad"></span>服务不可达';
   }
 }
+
+/* ---------- 循环录像开关、分段回看与裁剪导出 ---------- */
+let recordBusy = false;
+let pbSegments = [];
+let pbActiveIdx = -1;
+
+async function pushRecord(enabled) {
+  recordBusy = true;
+  try {
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ record: enabled }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      hint(data.detail || "录像开关未能同步到服务端");
+      $("ch-record").checked = !enabled;
+      return;
+    }
+    $("ch-record").checked = data.record;
+    hint(data.record ? "循环录像已开启" : "循环录像已暂停");
+  } catch (err) {
+    hint("录像开关未能同步到服务端");
+    $("ch-record").checked = !enabled;
+  } finally {
+    recordBusy = false;
+  }
+}
+
+$("ch-record").addEventListener("change", (e) => pushRecord(e.target.checked));
+
+function toLocalInputValue(ms) {
+  const d = new Date(ms);
+  const pad = (n) => String(n).padStart(2, "0");
+  return (
+    d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) +
+    "T" + pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds())
+  );
+}
+
+function setPlaybackRange(startMs, endMs) {
+  $("pb-start").value = toLocalInputValue(startMs);
+  $("pb-end").value = toLocalInputValue(endMs);
+}
+
+function readPlaybackRange() {
+  const s = Date.parse($("pb-start").value);
+  const e = Date.parse($("pb-end").value);
+  if (isNaN(s) || isNaN(e) || s >= e) {
+    hint("请选择有效的开始和结束时间");
+    return null;
+  }
+  return { startMs: s, endMs: e };
+}
+
+function fmtSize(bytes) {
+  if (!bytes) return "0 MB";
+  if (bytes >= 1024 * 1024 * 1024) return (bytes / (1024 * 1024 * 1024)).toFixed(2) + " GB";
+  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+}
+
+function enterPlayback(src, label) {
+  playbackMode = true;
+  clearTimeout(video._retry);
+  video.removeAttribute("src");
+  video.style.display = "none";
+  placeholder.classList.add("hidden");
+  const pv = $("playback-video");
+  pv.style.display = "block";
+  $("pb-badge").textContent = label;
+  $("pb-badge").style.display = "block";
+  $("pb-live").style.display = "";
+  pv.src = src;
+  pv.play().catch(() => {});
+}
+
+function exitPlayback() {
+  playbackMode = false;
+  const pv = $("playback-video");
+  pv.pause();
+  pv.removeAttribute("src");
+  pv.load();
+  pv.style.display = "none";
+  $("pb-badge").style.display = "none";
+  $("pb-live").style.display = "none";
+  pbActiveIdx = -1;
+  renderPbSegments();
+  video.style.display = "block";
+  startVideo();
+}
+
+function playSegmentAt(idx) {
+  if (idx < 0 || idx >= pbSegments.length) return;
+  pbActiveIdx = idx;
+  renderPbSegments();
+  const seg = pbSegments[idx];
+  enterPlayback(seg.url, "回看分段 · " + fmtTime(seg.start_ts));
+}
+
+function renderPbSegments() {
+  const wrap = $("pb-segments");
+  wrap.innerHTML = "";
+  if (!pbSegments.length) {
+    const span = document.createElement("span");
+    span.style.fontSize = "12px";
+    span.style.color = "#7d8590";
+    span.textContent = "暂无已封口分段（前 60 秒录像也可直接点击「回看时段」或「导出 MP4」）";
+    wrap.append(span);
+    return;
+  }
+  pbSegments.slice(-30).reverse().forEach((seg) => {
+    const realIdx = pbSegments.indexOf(seg);
+    const btn = document.createElement("button");
+    if (realIdx === pbActiveIdx) btn.classList.add("active");
+    const d = new Date(seg.start_ms);
+    const hm = d.toTimeString().slice(0, 8);
+    btn.textContent = hm + " (" + Math.round(seg.duration_s) + "s)";
+    btn.addEventListener("click", () => playSegmentAt(realIdx));
+    wrap.append(btn);
+  });
+}
+
+$("playback-video").addEventListener("ended", () => {
+  if (pbActiveIdx >= 0 && pbActiveIdx + 1 < pbSegments.length) {
+    playSegmentAt(pbActiveIdx + 1);
+  }
+});
+
+async function loadRecordings() {
+  try {
+    const res = await fetch("/api/recordings", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    pbSegments = data.segments || [];
+    const span = data.earliest_ts
+      ? (fmtTime(data.earliest_ts) + " ~ " + fmtTime(data.latest_ts))
+      : "当前实时缓冲中";
+    const mic = data.audio && data.audio.active
+      ? ("麦克风 " + data.audio.backend)
+      : "静音轨";
+    $("pb-summary").textContent =
+      "保留 " + data.retention_hours + "h · " + pbSegments.length + " 段（" +
+      fmtSize(data.total_bytes) + "）· " + span + " · " + mic;
+    if (!$("pb-start").value || !$("pb-end").value) {
+      const now = Date.now();
+      setPlaybackRange(now - 5 * 60 * 1000, now);
+    }
+    renderPbSegments();
+  } catch (err) {}
+}
+
+async function playRange(startMs, endMs, label) {
+  const url = "/api/recordings/clip.mp4?start=" + startMs + "&end=" + endMs;
+  hint("正在生成回看片段…");
+  try {
+    const check = await fetch(url, { headers: { Range: "bytes=0-1" } });
+    if (!check.ok) {
+      let msg = "回看失败";
+      try { msg = (await check.json()).detail || msg; } catch (e) {}
+      hint(msg);
+      return;
+    }
+  } catch (e) {}
+  pbActiveIdx = -1;
+  renderPbSegments();
+  enterPlayback(url, label || ("回看 · " + toLocalInputValue(startMs).slice(11)));
+}
+
+$("toggle-playback").addEventListener("click", () => {
+  const panel = $("playback");
+  panel.classList.toggle("show");
+  if (panel.classList.contains("show")) loadRecordings();
+});
+
+$("pb-refresh").addEventListener("click", loadRecordings);
+$("pb-live").addEventListener("click", exitPlayback);
+
+document.querySelectorAll(".pb-quick").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const mins = Number(btn.dataset.mins || 5);
+    const now = Date.now();
+    setPlaybackRange(now - mins * 60 * 1000, now);
+    playRange(now - mins * 60 * 1000, now, "回看 · 最近 " + mins + " 分钟");
+  });
+});
+
+$("pb-play").addEventListener("click", () => {
+  const range = readPlaybackRange();
+  if (!range) return;
+  playRange(range.startMs, range.endMs);
+});
+
+$("pb-export").addEventListener("click", async () => {
+  const range = readPlaybackRange();
+  if (!range) return;
+  const url = "/api/recordings/clip.mp4?start=" + range.startMs + "&end=" + range.endMs + "&download=1";
+  hint("正在导出 MP4…");
+  try {
+    const res = await fetch(url);
+    if (!res.ok) {
+      let msg = "导出失败";
+      try { msg = (await res.json()).detail || msg; } catch (e) {}
+      hint(msg);
+      return;
+    }
+    const blob = await res.blob();
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objUrl;
+    a.download = "EyeSentry_" + range.startMs + "_" + range.endMs + ".mp4";
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(objUrl), 5000);
+    hint("导出完成");
+  } catch (err) {
+    hint("导出失败：" + err.message);
+  }
+});
 
 loadAlerts();
 connectWs();

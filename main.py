@@ -28,8 +28,8 @@ def main() -> None:
     # 在 uvicorn 之前打开相机与模型，启动失败时给人话而不是一屏栈
     try:
         app.state.runtime = start_runtime(config)
-    except (CameraError, DetectorError) as exc:
-        raise SystemExit(f"启动失败：{exc}") from exc
+    except (CameraError, DetectorError, ValueError) as exc:
+        raise SystemExit(f"启动失败：{exc}") from None
 
     server_cfg = config.get("server", {})
     import uvicorn

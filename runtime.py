@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from alerts import Alerts
 from camera import Camera, CameraError, CameraInfo
 from detector import DwellEvent, PyDetector
+from recorder import Recorder, validate_record_config
 from settings import BASE_DIR, CHANNELS, DATA_DIR, DEFAULT_CHANNEL
 from stream import LocalStream
 from tts import TTS
@@ -39,6 +40,7 @@ class Runtime:
     detector: PyDetector | None
     tts: TTS
     alerts: Alerts
+    recorder: Recorder | None = None
     channel: str = DEFAULT_CHANNEL
     last_alert: dict | None = None
     camera_cfg: dict = field(default_factory=dict)
@@ -60,6 +62,7 @@ class Runtime:
             jpeg_quality=self.jpeg_quality,
             target_fps=self.target_fps,
             on_event=self.on_event,
+            on_frame=self.recorder.push_frame if self.recorder is not None else None,
         )
         self.stream.start()
 
@@ -113,27 +116,31 @@ class Runtime:
                 logging.exception("处理停留事件失败")
 
     def _handle_event(self, event: DwellEvent, frame) -> None:
+        channel = self.channel
         alert_id = self.alerts.reserve_id()
-        text = self.tts.text_for(event.people, event.dwell_seconds)
+        try:
+            text = self.tts.text_for(event.people, event.dwell_seconds)
 
-        audio = None
-        if self.channel != "mute":
-            # F-26：一次触发只合成一次
-            audio = self.tts.synthesize(text, alert_id)
+            audio = None
+            if channel != "mute":
+                # F-26：一次触发只合成一次
+                audio = self.tts.synthesize(text, alert_id)
 
-        if self.channel == "device":
-            if audio is not None:
-                self.tts.play_on_device(audio)
-            else:
-                self.tts.beep()  # F-32：合成失败时本体播提示音
+            if channel == "device":
+                if audio is not None:
+                    self.tts.play_on_device(audio)
+                else:
+                    self.tts.beep()  # F-32：合成失败时本体播提示音
 
-        audio_url = audio.name if audio is not None else None
-        record = self.alerts.create(
-            alert_id, frame, event.people, event.dwell_seconds, text,
-            f"/audio/{audio_url}" if audio_url else None,
-        )
-        self.last_alert = record
-        self.broadcast({"type": "alert", "alert": record, "play_web": self.channel == "web"})
+            audio_url = audio.name if audio is not None else None
+            record = self.alerts.create(
+                alert_id, frame, event.people, event.dwell_seconds, text,
+                f"/audio/{audio_url}" if audio_url else None,
+            )
+            self.last_alert = record
+            self.broadcast({"type": "alert", "alert": record, "play_web": channel == "web"})
+        finally:
+            self.alerts.release_id(alert_id)
 
     # ---- WebSocket 广播：线程安全地投递给每个连接的队列 ----
 
@@ -161,6 +168,8 @@ class Runtime:
     def stop(self) -> None:
         self.stream.stop()
         self.stream.join(timeout=3)
+        if self.recorder is not None:
+            self.recorder.stop()
         try:
             self.events.put_nowait(None)
         except queue.Full:
@@ -170,22 +179,74 @@ class Runtime:
 
 
 def start_runtime(config: dict) -> Runtime:
-    cam_cfg = config.get("camera", {})
-    default_source = cam_cfg.get("source", 0)
-    camera, info = open_camera(default_source, cam_cfg)
-    logging.info("相机已打开：%s", info.as_dict())
-
-    detector = build_detector(config)
-
     tts_cfg = config.get("tts", {})
-    tts = TTS(tts_cfg, DATA_DIR / "audio")
-    alerts = Alerts(DATA_DIR)
-
     channel = tts_cfg.get("channel", DEFAULT_CHANNEL)
     if channel not in CHANNELS:
         raise ValueError(
             f"tts.channel 只能是 {' / '.join(CHANNELS)}，当前为 {channel!r}"
         )
+
+    det_cfg = config.get("detector", {})
+    backend = str(det_cfg.get("backend", "python"))
+    if backend not in ("python", "none"):
+        raise ValueError(
+            f"暂不支持 detector.backend={backend}；C++ 侧车在二期，当前请用 python 或 none"
+        )
+    raw_threads = det_cfg.get("threads")
+    if raw_threads is not None:
+        if isinstance(raw_threads, bool):
+            raise ValueError("detector.threads 必须是正整数")
+        try:
+            threads = int(raw_threads)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("detector.threads 必须是正整数") from exc
+        if threads < 1:
+            raise ValueError("detector.threads 必须是正整数")
+
+    raw_enabled = det_cfg.get("enabled", True)
+    if not isinstance(raw_enabled, bool):
+        raise ValueError("detector.enabled 必须是布尔值")
+
+    raw_every = det_cfg.get("detect_every_n")
+    if raw_every is not None:
+        if isinstance(raw_every, bool):
+            raise ValueError("detector.detect_every_n 必须是正整数")
+        try:
+            every_n = int(raw_every)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("detector.detect_every_n 必须是正整数") from exc
+        if every_n < 1:
+            raise ValueError("detector.detect_every_n 必须是正整数")
+
+    rec_cfg = validate_record_config(config.get("record"))
+
+    cam_cfg = config.get("camera", {})
+    default_source = cam_cfg.get("source", 0)
+    camera, info = open_camera(default_source, cam_cfg)
+    logging.info("相机已打开：%s", info.as_dict())
+
+    jpeg_quality = int(config.get("stream", {}).get("jpeg_quality", 80))
+    target_fps = float(cam_cfg.get("fps", 15))
+
+    tts = None
+    recorder = None
+    try:
+        detector = build_detector(config)
+        tts = TTS(tts_cfg, DATA_DIR / "audio")
+        alerts = Alerts(DATA_DIR, retention_hours=rec_cfg["retention_hours"])
+        recorder = Recorder(
+            rec_cfg,
+            DATA_DIR / "recordings",
+            fps=target_fps,
+            jpeg_quality=jpeg_quality,
+        )
+    except Exception:
+        if recorder is not None:
+            recorder.stop()
+        if tts is not None:
+            tts.close()
+        camera.close()
+        raise
     runtime = Runtime(
         camera=camera,
         info=info,
@@ -193,14 +254,16 @@ def start_runtime(config: dict) -> Runtime:
         detector=detector,
         tts=tts,
         alerts=alerts,
+        recorder=recorder,
         channel=channel,
         # 回填最近一条落盘告警，重启后 /api/state 立刻有内容
         last_alert=(alerts.list(limit=1) or [None])[0],
         camera_cfg=dict(cam_cfg),
         default_source=default_source,
-        jpeg_quality=int(config.get("stream", {}).get("jpeg_quality", 80)),
-        target_fps=float(cam_cfg.get("fps", 15)),
+        jpeg_quality=jpeg_quality,
+        target_fps=target_fps,
     )
+    runtime.recorder.start()
     runtime._start_stream()
     runtime.start_worker()
     return runtime
@@ -213,7 +276,7 @@ def build_detector(config: dict):
         logging.info("检测已关闭（detector.backend: none）")
         return None
     if backend != "python":
-        raise SystemExit(
+        raise ValueError(
             f"暂不支持 detector.backend={backend}；C++ 侧车在二期，当前请用 python 或 none"
         )
     return PyDetector(
@@ -222,4 +285,7 @@ def build_detector(config: dict):
         imgsz=int(det_cfg.get("imgsz", 640)),
         classes=det_cfg.get("classes"),
         dwell=config.get("dwell", {}),
+        threads=det_cfg.get("threads"),
+        detect_every_n=1 if det_cfg.get("detect_every_n") is None else det_cfg.get("detect_every_n"),
+        enabled=det_cfg.get("enabled", True),
     )
