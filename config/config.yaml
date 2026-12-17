@@ -57,7 +57,7 @@ record:
   # 循环录像开关（默认开启，可由页面「循环录像」切换）
   enabled: true
   # 滚动保留时长（小时）
-  retention_hours: 12
+  retention_hours: 24
   # 单个 MP4 分段时长（秒）
   segment_seconds: 60
   # 录制源：annotated（带检测框与停留秒数）/ raw（原始画面）

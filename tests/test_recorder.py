@@ -65,7 +65,7 @@ class TestRecorderConfigAndTimeParsing(unittest.TestCase):
     def test_validate_record_config_defaults_and_errors(self):
         cfg = recorder_mod.validate_record_config(None)
         self.assertTrue(cfg["enabled"])
-        self.assertEqual(cfg["retention_hours"], 12.0)
+        self.assertEqual(cfg["retention_hours"], 24.0)
         self.assertEqual(cfg["segment_seconds"], 60)
         self.assertEqual(cfg["stream_source"], "annotated")
         self.assertTrue(cfg["audio"])

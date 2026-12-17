@@ -55,7 +55,7 @@ def validate_record_config(cfg: dict | None) -> dict:
     if not isinstance(enabled, bool):
         raise ValueError("record.enabled 必须是布尔值")
 
-    raw_ret = cfg.get("retention_hours", 12.0)
+    raw_ret = cfg.get("retention_hours", 24.0)
     if isinstance(raw_ret, bool):
         raise ValueError("record.retention_hours 必须是大于 0 的数字")
     try:

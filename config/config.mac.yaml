@@ -48,7 +48,7 @@ tts:
 
 record:
   enabled: true
-  retention_hours: 12
+  retention_hours: 24
   segment_seconds: 60
   stream_source: annotated
   audio: true
